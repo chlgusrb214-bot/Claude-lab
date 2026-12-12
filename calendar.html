@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>캘린더</title>
+<script>
+  // 낮(6시~18시)은 라이트, 밤은 다크. 깜빡임 없이 처음부터 적용
+  window.isNight = function (d) { var h = d.getHours(); return h >= 18 || h < 6; };
+  document.documentElement.setAttribute('data-theme', window.isNight(new Date()) ? 'dark' : 'light');
+</script>
+<style>
+  /* 팔레트는 개인 홈페이지(101.79.18.181)와 맞춤: 파랑 계열 + 하늘색 포인트 */
+  :root {
+    --bg: #eff6ff;
+    --bg-grad: radial-gradient(circle at 85% 20%, rgba(59, 130, 246, .18), transparent 45%), radial-gradient(circle at 10% 80%, rgba(37, 99, 235, .12), transparent 40%), linear-gradient(180deg, #eff6ff, #ffffff);
+    --surface: #ffffff;
+    --line: #dbeafe;
+    --text: #1e293b;
+    --muted: #64748b;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: #dbeafe;
+    --sun: #ef4444;
+    --sat: #2563eb;
+    --radius: 16px;
+    --shadow: 0 10px 30px rgba(37, 99, 235, .12);
+    --hover: #eff6ff;
+    --cell-hover: rgba(37, 99, 235, .06);
+    --cell-other: rgba(239, 246, 255, .6);
+    --glass: rgba(255, 255, 255, .82);
+    --grid-line: rgba(37, 99, 235, .08);
+    --blob-o: .28;
+    --ev-text: #1d4ed8;
+    --ev-hover: #bfdbfe;
+    --danger: #dc2626;
+    color-scheme: light;
+  }
+  /* 밤(18시~6시)에는 자동으로 다크 모드 (홈페이지 사이드바의 짙은 남색 톤) */
+  html[data-theme="dark"] {
+    --bg: #0b1730;
+    --bg-grad: radial-gradient(circle at 85% 15%, rgba(34, 211, 238, .12), transparent 45%), radial-gradient(circle at 10% 85%, rgba(59, 130, 246, .18), transparent 45%), linear-gradient(180deg, #0b1730, #0b2a5b);
+    --surface: #10244a;
+    --line: rgba(147, 197, 253, .20);
+    --text: #e2e8f0;
+    --muted: #93a4c3;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --accent-soft: rgba(59, 130, 246, .24);
+    --sun: #f87171;
+    --sat: #60a5fa;
+    --shadow: 0 10px 30px rgba(2, 6, 23, .45);
+    --hover: rgba(255, 255, 255, .07);
+    --cell-hover: rgba(59, 130, 246, .12);
+    --cell-other: rgba(2, 6, 23, .35);
+    --glass: rgba(11, 23, 48, .72);
+    --grid-line: rgba(147, 197, 253, .07);
+    --blob-o: .30;
+    --ev-text: #dbeafe;
+    --ev-hover: rgba(59, 130, 246, .38);
+    --danger: #f87171;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg-grad); background-color: var(--bg); background-attachment: fixed; min-height: 100%; }
+  /* IT 소개 홈페이지 느낌의 배경: 격자 + 빛 번짐 + 떠다니는 코드 기호 */
+  .bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+  .bg::before { content: ''; position: absolute; inset: 0;
+    background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 44px 44px;
+    -webkit-mask-image: radial-gradient(ellipse at 50% 25%, #000 25%, transparent 85%);
+    mask-image: radial-gradient(ellipse at 50% 25%, #000 25%, transparent 85%); }
+  .blob { position: absolute; border-radius: 50%; filter: blur(80px); opacity: var(--blob-o); animation: drift 24s ease-in-out infinite alternate; }
+  .blob.b1 { width: 440px; height: 440px; background: #3b82f6; top: -140px; left: -100px; }
+  .blob.b2 { width: 500px; height: 500px; background: #2563eb; top: 18%; right: -160px; animation-duration: 30s; }
+  .blob.b3 { width: 400px; height: 400px; background: #22d3ee; bottom: -140px; left: 28%; animation-duration: 36s; }
+  @keyframes drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(50px, 36px) scale(1.14); } }
+  .glyph { position: absolute; font-family: Consolas, "SFMono-Regular", Menlo, "D2Coding", monospace; font-weight: 700; color: var(--accent); opacity: .16; user-select: none; animation: floaty 9s ease-in-out infinite alternate; }
+  @keyframes floaty { from { transform: translateY(0) rotate(-4deg); } to { transform: translateY(-16px) rotate(4deg); } }
+  @media (prefers-reduced-motion: reduce) { .blob, .glyph { animation: none; } }
+  body { margin: 0; font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; background: transparent; color: var(--text); -webkit-font-smoothing: antialiased; }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 24px; background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; flex-wrap: wrap; box-shadow: 0 1px 0 rgba(16, 24, 40, .02); }
+  header h1 { font-size: 22px; font-weight: 700; margin: 0 16px 0 0; min-width: 160px; letter-spacing: -.3px; }
+  button { font: inherit; font-size: 14px; cursor: pointer; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 14px; color: var(--text); transition: background .15s, border-color .15s, transform .1s; }
+  button:hover { background: var(--hover); }
+  button:active { transform: scale(.97); }
+  button.icon { width: 34px; padding: 6px 0; font-size: 18px; line-height: 1; }
+  .primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 500; box-shadow: 0 6px 16px rgba(37, 99, 235, .3); }
+  .primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .spacer { flex: 1; }
+  main { padding: 20px 24px 28px; }
+  .week-head, .grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .week-head { padding: 0 1px; }
+  .week-head div { text-align: center; font-size: 12px; color: var(--muted); padding: 10px 0; font-weight: 500; letter-spacing: .3px; }
+  .week-head .sun { color: var(--sun); }
+  .week-head .sat { color: var(--sat); }
+  .grid { grid-auto-rows: minmax(110px, 1fr); background: var(--glass); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; border: 1px solid var(--line); }
+  .cell { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 6px 6px 4px; min-height: 110px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; gap: 3px; min-width: 0; transition: background .15s; }
+  .cell:nth-child(7n) { border-right: none; }
+  .cell:nth-last-child(-n+7) { border-bottom: none; }
+  .cell:hover { background: var(--cell-hover); }
+  .cell.other { background: var(--cell-other); }
+  .cell.other .day { opacity: .35; }
+  .day { font-size: 13px; font-weight: 500; width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 50%; margin-left: 2px; }
+  .day.sun { color: var(--sun); }
+  .day.sat { color: var(--sat); }
+  .day.hol { color: var(--sun); font-weight: 700; }
+  .cell-top { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .hol-label { font-size: 11px; font-weight: 500; color: var(--sun); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .cell.today .day { background: var(--accent); color: #fff; font-weight: 700; box-shadow: 0 2px 8px rgba(37, 99, 235, .4); }
+  .ev { font-size: 12px; background: var(--accent-soft); color: var(--ev-text); border-left: 3px solid var(--accent); border-radius: 6px; padding: 3px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: background .15s; }
+  .ev:hover { background: var(--ev-hover); }
+  .more { font-size: 11px; color: var(--muted); padding-left: 6px; font-weight: 500; }
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+  .swatch { width: 26px; height: 26px; min-width: 26px; padding: 0; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); transition: transform .12s; }
+  .swatch:hover { background: none; transform: scale(1.12); }
+  .swatch.selected { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px currentColor; }
+  .title-box { margin: 0 16px 0 0; min-width: 160px; }
+  .title-box h1 { margin: 0; min-width: 0; line-height: 1.25; }
+  .zodiac { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .zsvg { width: 34px; height: 34px; flex: none; }
+  .cat-track { position: relative; height: 56px; margin: 0 24px; }
+  /* 고양이마다 색(--body 등), 크기(--w), 걷는 속도(--dur), 출발 위치(--delay)가 다름 */
+  .cat { position: absolute; bottom: var(--bot, 4px); left: 0; width: var(--w, 56px); height: calc(var(--w, 56px) * 44 / 56); animation: walk var(--dur, 24s) linear var(--delay, 0s) infinite; }
+  .cat .cb { fill: var(--body); }
+  .cat .ch { fill: var(--head, var(--body)); }
+  .cat .ct { stroke: var(--tail); }
+  .cat .cs { stroke: var(--stripe, none); }
+  .cat .fs { stroke: var(--fs, none); }
+  .cat .ce { fill: var(--ear); }
+  .cat .cl { fill: var(--earl, var(--body)); }
+  .cat .cr { fill: var(--earr, var(--body)); }
+  .cat .p1 { fill: var(--p1, none); }
+  .cat .p2 { fill: var(--p2, none); }
+  .cat .p3 { fill: var(--p3, none); }
+  .cat .p4 { fill: var(--p4, none); }
+  .cat .pb { fill: var(--belly, none); }
+  /* 오른쪽으로 걷다가 돌아서 왼쪽으로 걷고, 다시 오른쪽 */
+  @keyframes walk {
+    0%   { left: 0; transform: scaleX(1); }
+    48%  { left: calc(100% - var(--w, 56px)); transform: scaleX(1); }
+    50%  { left: calc(100% - var(--w, 56px)); transform: scaleX(-1); }
+    98%  { left: 0; transform: scaleX(-1); }
+    100% { left: 0; transform: scaleX(1); }
+  }
+  .cat svg { width: 100%; height: 100%; display: block; overflow: visible; filter: var(--shadow, none); animation: bob var(--bob, .35s) ease-in-out infinite alternate; }
+  .cat .tail { transform-box: view-box; transform-origin: 12px 30px; animation: wag var(--wag, .8s) ease-in-out infinite alternate; }
+  @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-2px); } }
+  @keyframes wag { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
+  /* 기본 화면: 작은 달력 창 + 선택한 날의 일정 창 */
+  .mini-view { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; max-width: 920px; margin: 0 auto; }
+  .win { background: var(--glass); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+  .mini-card { flex: 0 0 340px; max-width: 100%; }
+  .day-window { flex: 1 1 320px; min-width: 0; }
+  .win-bar { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--hover); }
+  .wdot { width: 10px; height: 10px; border-radius: 50%; }
+  .wdot.r { background: #ff5f57; }
+  .wdot.y { background: #febc2e; }
+  .wdot.g { background: #28c840; }
+  .win-title { margin-left: 8px; font-size: 13px; font-weight: 700; color: var(--text); }
+  .win-body { padding: 14px; }
+  .mc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+  .mc-wd { font-size: 11px; font-weight: 600; color: var(--muted); padding: 4px 0 6px; }
+  .mc-wd.sun { color: var(--sun); }
+  .mc-wd.sat { color: var(--sat); }
+  .mc-day { position: relative; width: 40px; height: 40px; margin: 0 auto; padding: 0; border: 2px solid transparent; border-radius: 50%; background: none; font-size: 13px; color: var(--text); }
+  .mc-day:hover { background: var(--accent-soft); }
+  .mc-day.sun { color: var(--sun); }
+  .mc-day.sat { color: var(--sat); }
+  .mc-day.hol { color: var(--sun); font-weight: 700; }
+  .mc-day.other { opacity: .35; }
+  .mc-day.has::after { content: ''; position: absolute; bottom: 4px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent); }
+  .mc-day.today { background: var(--accent); color: #fff; font-weight: 700; }
+  .mc-day.today::after { background: #fff; }
+  .mc-day.selected { border-color: var(--accent); }
+  .mc-day.selected.today { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+  .dw-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .dw-date { font-size: 18px; font-weight: 700; margin-right: auto; }
+  .hol-chip { font-size: 12px; font-weight: 600; color: var(--sun); background: rgba(239, 68, 68, .1); padding: 3px 10px; border-radius: 999px; }
+  .ev-list { display: flex; flex-direction: column; gap: 8px; }
+  .ev-item { display: flex; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--hover); border-left: 4px solid var(--accent); cursor: pointer; transition: transform .12s; }
+  .ev-item:hover { transform: translateX(2px); }
+  .ev-time { font-size: 12px; font-weight: 600; color: var(--muted); min-width: 84px; padding-top: 2px; font-variant-numeric: tabular-nums; }
+  .ev-title { font-weight: 600; font-size: 14px; }
+  .ev-memo { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: pre-wrap; }
+  .empty { text-align: center; color: var(--muted); padding: 28px 8px; font-size: 14px; }
+  .clock { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--text); background: var(--hover); border: 1px solid var(--line); padding: 5px 12px; border-radius: 999px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .clock::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  .seg button { border: none; border-radius: 0; padding: 7px 14px; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .time-view { background: var(--glass); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+  .tv-row { display: grid; }
+  .tv-gutter { font-size: 11px; color: var(--muted); text-align: right; padding-right: 8px; }
+  .tv-head { border-bottom: 1px solid var(--line); }
+  .tv-dayhead { text-align: center; padding: 10px 0 8px; font-size: 12px; color: var(--muted); border-left: 1px solid var(--line); }
+  .tv-dayhead .num { display: inline-block; margin-top: 4px; width: 36px; height: 36px; line-height: 36px; font-size: 18px; font-weight: 700; color: var(--text); border-radius: 50%; }
+  .tv-dayhead.sun .num { color: var(--sun); }
+  .tv-dayhead.sat .num { color: var(--sat); }
+  .tv-dayhead.hol .num { color: var(--sun); }
+  .tv-hol { font-size: 11px; font-weight: 500; color: var(--sun); padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tv-dayhead.today .num { background: var(--accent); color: #fff; }
+  .tv-allday { border-bottom: 1px solid var(--line); min-height: 34px; }
+  .tv-allday .tv-gutter { align-self: center; }
+  .tv-allcol { border-left: 1px solid var(--line); padding: 4px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .tv-scroll { max-height: 64vh; overflow: auto; }
+  .tv-body .tv-gutter { padding-top: 0; }
+  .tv-hour { height: 56px; position: relative; top: -7px; }
+  .tv-hour:first-child { visibility: hidden; }
+  .tv-col { position: relative; height: 1344px; border-left: 1px solid var(--line); background-image: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px 56px); cursor: cell; min-width: 0; }
+  .tv-ev { position: absolute; left: 4px; right: 4px; border-left: 3px solid; border-radius: 6px; padding: 3px 6px; font-size: 12px; line-height: 1.35; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+  .tv-ev.tv-ev-all { position: static; }
+  .tv-ev:hover { filter: brightness(.96); }
+  .modal-bg { position: fixed; inset: 0; background: rgba(20, 24, 40, .35); backdrop-filter: blur(2px); display: none; align-items: center; justify-content: center; z-index: 10; }
+  .modal-bg.show { display: flex; animation: fade .18s ease-out; }
+  .modal { background: var(--surface); border-radius: 16px; padding: 24px; width: min(420px, 92vw); box-shadow: 0 20px 50px rgba(16, 24, 40, .22); animation: pop .2s ease-out; }
+  .modal h2 { font-size: 18px; font-weight: 700; margin: 0 0 4px; letter-spacing: -.2px; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+  label { display: block; font-size: 12px; font-weight: 500; color: var(--muted); margin: 14px 0 6px; }
+  input, textarea { width: 100%; font: inherit; font-size: 14px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); outline: none; transition: border-color .15s, box-shadow .15s; }
+  input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  textarea { resize: vertical; min-height: 60px; }
+  .row { display: flex; gap: 8px; }
+  .row > div { flex: 1; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .danger { color: var(--danger); margin-right: auto; }
+  @media (max-width: 700px) {
+    .grid { grid-auto-rows: minmax(80px, 1fr); }
+    .cell { min-height: 80px; }
+    .ev { font-size: 10px; }
+  }
+</style>
+</head>
+<body>
+<!-- 12간지 동물 그림 (띠) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="z0" viewBox="0 0 48 48"><!-- 쥐 -->
+      <circle cx="11" cy="13" r="8" fill="#c9ced6"/><circle cx="11" cy="13" r="4.8" fill="#f6b8c6"/>
+      <circle cx="37" cy="13" r="8" fill="#c9ced6"/><circle cx="37" cy="13" r="4.8" fill="#f6b8c6"/>
+      <ellipse cx="24" cy="28" rx="16" ry="14" fill="#dde1e7"/>
+      <circle cx="18" cy="26" r="2.2" fill="#2b2b2b"/><circle cx="30" cy="26" r="2.2" fill="#2b2b2b"/>
+      <ellipse cx="24" cy="32" rx="2.8" ry="2.2" fill="#f08aa0"/>
+      <path d="M24 34 v3 M24 37 q-3 3 -6 1 M24 37 q3 3 6 1" stroke="#2b2b2b" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+      <path d="M12 32 l-7 -2 M12 35 l-7 2 M36 32 l7 -2 M36 35 l7 2" stroke="#8a93a3" stroke-width="1" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="z1" viewBox="0 0 48 48"><!-- 소 -->
+      <path d="M10 14 Q4 8 9 5 Q11 10 15 13 Z" fill="#f3e2b8"/><path d="M38 14 Q44 8 39 5 Q37 10 33 13 Z" fill="#f3e2b8"/>
+      <ellipse cx="7" cy="21" rx="5.5" ry="3" fill="#b0743d" transform="rotate(-20 7 21)"/><ellipse cx="41" cy="21" rx="5.5" ry="3" fill="#b0743d" transform="rotate(20 41 21)"/>
+      <ellipse cx="24" cy="26" rx="14" ry="13" fill="#f4e6d2"/>
+      <ellipse cx="32" cy="21" rx="5" ry="4.5" fill="#b0743d"/>
+      <ellipse cx="24" cy="35" rx="10" ry="6.5" fill="#f6b9ad"/>
+      <circle cx="20.5" cy="35" r="1.5" fill="#8a4b3b"/><circle cx="27.5" cy="35" r="1.5" fill="#8a4b3b"/>
+      <circle cx="17" cy="25" r="2.2" fill="#2b2b2b"/><circle cx="31" cy="25" r="2.2" fill="#2b2b2b"/>
+    </symbol>
+    <symbol id="z2" viewBox="0 0 48 48"><!-- 호랑이 -->
+      <circle cx="11" cy="13" r="5.5" fill="#f6a33a"/><circle cx="11" cy="13" r="2.8" fill="#fff4e0"/>
+      <circle cx="37" cy="13" r="5.5" fill="#f6a33a"/><circle cx="37" cy="13" r="2.8" fill="#fff4e0"/>
+      <circle cx="24" cy="27" r="15.5" fill="#f6a33a"/>
+      <path d="M24 12 v6 M18 13 l1.5 5 M30 13 l-1.5 5 M9 26 h5 M10 31 l5 -1 M39 26 h-5 M38 31 l-5 -1" stroke="#3a2a1a" stroke-width="2" stroke-linecap="round" fill="none"/>
+      <ellipse cx="24" cy="34" rx="9" ry="6" fill="#fff4e0"/>
+      <path d="M21 31 h6 l-3 3.5 z" fill="#3a2a1a"/>
+      <path d="M24 34.5 v2 M24 36.5 q-2.5 2 -4.5 0.5 M24 36.5 q2.5 2 4.5 0.5" stroke="#3a2a1a" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+      <circle cx="17" cy="25" r="2.2" fill="#2b2b2b"/><circle cx="31" cy="25" r="2.2" fill="#2b2b2b"/>
+    </symbol>
+    <symbol id="z3" viewBox="0 0 48 48"><!-- 토끼 -->
+      <ellipse cx="17" cy="11" rx="4.5" ry="10" fill="#fff" stroke="#e3e6ee" stroke-width="1"/><ellipse cx="17" cy="11" rx="2.2" ry="7" fill="#f8c4d0"/>
+      <ellipse cx="31" cy="11" rx="4.5" ry="10" fill="#fff" stroke="#e3e6ee" stroke-width="1"/><ellipse cx="31" cy="11" rx="2.2" ry="7" fill="#f8c4d0"/>
+      <circle cx="24" cy="31" r="13.5" fill="#fff" stroke="#e3e6ee" stroke-width="1"/>
+      <circle cx="18.5" cy="30" r="2.2" fill="#2b2b2b"/><circle cx="29.5" cy="30" r="2.2" fill="#2b2b2b"/>
+      <circle cx="14.5" cy="35" r="2.6" fill="#f8c4d0" opacity=".8"/><circle cx="33.5" cy="35" r="2.6" fill="#f8c4d0" opacity=".8"/>
+      <ellipse cx="24" cy="34" rx="2" ry="1.5" fill="#f08aa0"/>
+      <path d="M24 35.5 q-2 3 -4 1.5 M24 35.5 q2 3 4 1.5" stroke="#8a6a73" stroke-width="1.1" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="z4" viewBox="0 0 48 48"><!-- 용 -->
+      <path d="M14 14 L10 4 L19 11 Z" fill="#f3d27a"/><path d="M34 14 L38 4 L29 11 Z" fill="#f3d27a"/>
+      <path d="M9 24 L2 20 L5 27 L1 31 L10 31 Z" fill="#2fa56c"/><path d="M39 24 L46 20 L43 27 L47 31 L38 31 Z" fill="#2fa56c"/>
+      <ellipse cx="24" cy="27" rx="15" ry="13.5" fill="#4cc38a"/>
+      <ellipse cx="24" cy="35" rx="9.5" ry="6.5" fill="#8ee3b4"/>
+      <circle cx="21" cy="35" r="1.3" fill="#2a7a52"/><circle cx="27" cy="35" r="1.3" fill="#2a7a52"/>
+      <circle cx="17" cy="26" r="2.4" fill="#2b2b2b"/><circle cx="31" cy="26" r="2.4" fill="#2b2b2b"/>
+      <path d="M13 21 q4 -3 8 0 M27 21 q4 -3 8 0" stroke="#2a7a52" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+      <path d="M14 38 q-6 3 -10 -1 M34 38 q6 3 10 -1" stroke="#f3d27a" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="z5" viewBox="0 0 48 48"><!-- 뱀 -->
+      <path d="M24 6 C11 6 7 19 9 30 C11 41 37 41 39 30 C41 19 37 6 24 6 Z" fill="#7bc96f"/>
+      <path d="M24 9 l4.5 6.5 l-4.5 6.5 l-4.5 -6.5 z" fill="#4da34a"/>
+      <path d="M12 22 l3 4 l-3 4 M36 22 l-3 4 l3 4" stroke="#4da34a" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <ellipse cx="17" cy="27" rx="3.4" ry="3.8" fill="#fff"/><ellipse cx="17" cy="27" rx="1.2" ry="3" fill="#2b2b2b"/>
+      <ellipse cx="31" cy="27" rx="3.4" ry="3.8" fill="#fff"/><ellipse cx="31" cy="27" rx="1.2" ry="3" fill="#2b2b2b"/>
+      <circle cx="22" cy="34" r="1" fill="#2a6a2a"/><circle cx="26" cy="34" r="1" fill="#2a6a2a"/>
+      <path d="M24 38 v6 M24 44 l-2.5 3 M24 44 l2.5 3" stroke="#e5484d" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="z6" viewBox="0 0 48 48"><!-- 말 -->
+      <path d="M16 4 Q7 12 9 28 L16 28 Z" fill="#5a3a22"/><path d="M32 4 Q41 12 39 28 L32 28 Z" fill="#5a3a22"/>
+      <path d="M15 12 L14 3 L21 9 Z" fill="#c68642"/><path d="M33 12 L34 3 L27 9 Z" fill="#c68642"/>
+      <path d="M14 14 Q24 6 34 14 Q37 26 34 38 Q24 46 14 38 Q11 26 14 14 Z" fill="#c68642"/>
+      <path d="M20 7 Q24 2 28 7 Q27 13 24 15 Q21 13 20 7 Z" fill="#5a3a22"/>
+      <path d="M23 15 h2 l1.5 14 h-5 z" fill="#fff4e0"/>
+      <ellipse cx="24" cy="38" rx="8" ry="5.5" fill="#e6bd8c"/>
+      <circle cx="21" cy="38" r="1.4" fill="#5a3a22"/><circle cx="27" cy="38" r="1.4" fill="#5a3a22"/>
+      <circle cx="18" cy="26" r="2.2" fill="#2b2b2b"/><circle cx="30" cy="26" r="2.2" fill="#2b2b2b"/>
+    </symbol>
+    <symbol id="z7" viewBox="0 0 48 48"><!-- 양 -->
+      <g fill="#fff" stroke="#e3e6ee" stroke-width="1">
+        <circle cx="11" cy="17" r="7"/><circle cx="19" cy="10" r="7"/><circle cx="29" cy="10" r="7"/><circle cx="37" cy="17" r="7"/>
+        <circle cx="8" cy="27" r="6"/><circle cx="40" cy="27" r="6"/><circle cx="24" cy="14" r="8"/>
+      </g>
+      <ellipse cx="9" cy="31" rx="5.5" ry="3" fill="#e9c9ae" transform="rotate(25 9 31)"/><ellipse cx="39" cy="31" rx="5.5" ry="3" fill="#e9c9ae" transform="rotate(-25 39 31)"/>
+      <ellipse cx="24" cy="30" rx="10" ry="12" fill="#f6dfca"/>
+      <circle cx="19.5" cy="29" r="2" fill="#2b2b2b"/><circle cx="28.5" cy="29" r="2" fill="#2b2b2b"/>
+      <ellipse cx="24" cy="36" rx="2.4" ry="1.7" fill="#d98f8f"/>
+      <path d="M24 37.5 q-2 2.5 -4 1 M24 37.5 q2 2.5 4 1" stroke="#8a6a5a" stroke-width="1.1" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="z8" viewBox="0 0 48 48"><!-- 원숭이 -->
+      <circle cx="7" cy="27" r="6" fill="#a8703f"/><circle cx="7" cy="27" r="3.2" fill="#f6c9a5"/>
+      <circle cx="41" cy="27" r="6" fill="#a8703f"/><circle cx="41" cy="27" r="3.2" fill="#f6c9a5"/>
+      <circle cx="24" cy="25" r="15" fill="#a8703f"/>
+      <path d="M24 17 C16 11 9 19 12 28 C14 36 19 40 24 40 C29 40 34 36 36 28 C39 19 32 11 24 17 Z" fill="#f6d5b0"/>
+      <circle cx="18.5" cy="27" r="2.1" fill="#2b2b2b"/><circle cx="29.5" cy="27" r="2.1" fill="#2b2b2b"/>
+      <circle cx="22" cy="33" r="1" fill="#7a4a2a"/><circle cx="26" cy="33" r="1" fill="#7a4a2a"/>
+      <path d="M18 36 q6 5 12 0" stroke="#7a4a2a" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="z9" viewBox="0 0 48 48"><!-- 닭 -->
+      <circle cx="19" cy="10" r="4.2" fill="#e5484d"/><circle cx="25" cy="7.5" r="4.6" fill="#e5484d"/><circle cx="30.5" cy="10" r="4" fill="#e5484d"/>
+      <circle cx="24" cy="27" r="15" fill="#fffdf6" stroke="#ece6d2" stroke-width="1"/>
+      <circle cx="13" cy="31" r="2.6" fill="#f8c4c4" opacity=".7"/><circle cx="35" cy="31" r="2.6" fill="#f8c4c4" opacity=".7"/>
+      <circle cx="18" cy="25" r="2.2" fill="#2b2b2b"/><circle cx="30" cy="25" r="2.2" fill="#2b2b2b"/>
+      <path d="M20 30 h8 l-4 7 z" fill="#f5a524"/>
+      <ellipse cx="24" cy="41" rx="3" ry="4" fill="#e5484d"/>
+    </symbol>
+    <symbol id="z10" viewBox="0 0 48 48"><!-- 개 -->
+      <ellipse cx="9" cy="24" rx="6" ry="11" fill="#9c5a28" transform="rotate(12 9 24)"/><ellipse cx="39" cy="24" rx="6" ry="11" fill="#9c5a28" transform="rotate(-12 39 24)"/>
+      <circle cx="24" cy="26" r="14.5" fill="#e8b87a"/>
+      <ellipse cx="17" cy="22" rx="4.2" ry="4.6" fill="#9c5a28" opacity=".85"/>
+      <ellipse cx="24" cy="34" rx="8.5" ry="6.5" fill="#f9e7cf"/>
+      <ellipse cx="24" cy="31.5" rx="3.2" ry="2.3" fill="#2b2b2b"/>
+      <path d="M22 37.5 q2 5 4 0 z" fill="#f08aa0"/>
+      <path d="M24 33.5 v2.5 M24 36 q-3 2.5 -5 0.5 M24 36 q3 2.5 5 .5" stroke="#2b2b2b" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+      <circle cx="17" cy="25" r="2.2" fill="#2b2b2b"/><circle cx="31" cy="25" r="2.2" fill="#2b2b2b"/>
+    </symbol>
+    <symbol id="z11" viewBox="0 0 48 48"><!-- 돼지 -->
+      <path d="M10 8 L18 12 L11 20 Z" fill="#f290a5"/><path d="M38 8 L30 12 L37 20 Z" fill="#f290a5"/>
+      <circle cx="24" cy="27" r="16" fill="#f9b4c0"/>
+      <circle cx="11" cy="31" r="2.6" fill="#f48fa5" opacity=".6"/><circle cx="37" cy="31" r="2.6" fill="#f48fa5" opacity=".6"/>
+      <ellipse cx="24" cy="32" rx="8" ry="6" fill="#f48fa5"/>
+      <ellipse cx="21" cy="32" rx="1.3" ry="2" fill="#a8445e"/><ellipse cx="27" cy="32" rx="1.3" ry="2" fill="#a8445e"/>
+      <circle cx="16.5" cy="24" r="2.2" fill="#2b2b2b"/><circle cx="31.5" cy="24" r="2.2" fill="#2b2b2b"/>
+    </symbol>
+  </defs>
+</svg>
+<div class="bg" aria-hidden="true">
+  <div class="blob b1"></div>
+  <div class="blob b2"></div>
+  <div class="blob b3"></div>
+  <span class="glyph" style="left: 16%; top: 92px; font-size: 34px;">&lt;/&gt;</span>
+  <span class="glyph" style="left: 44%; top: 70px; font-size: 26px; animation-delay: -3s;">{ }</span>
+  <span class="glyph" style="right: 14%; top: 96px; font-size: 30px; animation-delay: -5s;">01</span>
+  <span class="glyph" style="left: 2%; top: 46%; font-size: 28px; animation-delay: -2s;">AI</span>
+  <span class="glyph" style="right: 1%; top: 62%; font-size: 30px; animation-delay: -6s;">#!</span>
+  <span class="glyph" style="left: 3%; bottom: 14%; font-size: 32px; animation-delay: -4s;">&gt;_</span>
+</div>
+<header>
+  <div class="title-box">
+    <h1 id="title">2026년 12월</h1>
+    <div class="zodiac" title="올해의 띠">
+      <svg class="zsvg"><use id="zodiacUse" href="#z6"/></svg>
+      <span id="zodiacText">병오년 · 말띠</span>
+    </div>
+  </div>
+  <button onclick="goToday()">오늘</button>
+  <button class="icon" onclick="shift(-1)">&lsaquo;</button>
+  <button class="icon" onclick="shift(1)">&rsaquo;</button>
+  <div class="spacer"></div>
+  <div class="seg">
+    <button data-v="mini" class="on" onclick="setView('mini')">기본</button>
+    <button data-v="month" onclick="setView('month')">월</button>
+    <button data-v="week" onclick="setView('week')">주</button>
+    <button data-v="day" onclick="setView('day')">일</button>
+  </div>
+  <button class="primary" onclick="openModal(null)">+ 일정 만들기</button>
+  <div class="clock" id="clock"></div>
+</header>
+<div class="cat-track" id="catTrack">
+  <div class="cat" title="치즈냥이(할아버지)" style="--body:#f6b75c;--tail:#f0a94a;--stripe:#d98a2b;--ear:#f9c8c8;--belly:#ffffff;--bob:.7s;--wag:1.4s;--w:56px;--dur:52s;--delay:0s;--bot:4px">
+    <svg viewBox="0 0 56 44" xmlns="http://www.w3.org/2000/svg">
+      <path class="tail ct" d="M12 30 Q2 28 4 18" fill="none" stroke-width="4" stroke-linecap="round"/>
+      <rect class="cb" x="16" y="36" width="5" height="7" rx="2.5"/>
+      <rect class="cb" x="28" y="36" width="5" height="7" rx="2.5"/>
+      <ellipse class="cb" cx="26" cy="30" rx="15" ry="10"/>
+      <ellipse class="p1" cx="32" cy="29" rx="6" ry="5"/>
+      <ellipse class="p2" cx="16" cy="31" rx="4.5" ry="5"/>
+      <ellipse class="pb" cx="26" cy="37" rx="8.5" ry="3.2"/>
+      <path class="cs" d="M18 22 q3 4 1 8 M24 21 q3 5 1 9" fill="none" stroke-width="2" stroke-linecap="round"/>
+      <circle class="cb ch" cx="40" cy="20" r="10"/>
+      <circle class="p3" cx="44" cy="17" r="4"/>
+      <circle class="p4" cx="36" cy="16" r="3.6"/>
+      <polygon class="cl" points="31,15 32,4 39,11"/>
+      <polygon class="cr" points="41,11 48,4 49,15"/>
+      <polygon class="ce" points="33.5,13 33.5,8 36.5,11"/>
+      <polygon class="ce" points="43.5,11 46.5,8 46.5,13"/>
+      <path class="fs" d="M40 11.5 v3.5 M36.5 12.5 l1 3 M43.5 12.5 l-1 3" fill="none" stroke-width="1.4" stroke-linecap="round"/>
+      <circle cx="36" cy="19" r="1.8" fill="#3a2a1a"/>
+      <circle cx="44" cy="19" r="1.8" fill="#3a2a1a"/>
+      <ellipse cx="40" cy="23" rx="1.6" ry="1.1" fill="#e98b8b"/>
+      <path d="M30 22 L24 21 M30 24 L24 25" stroke="#3a2a1a" stroke-width="0.7"/>
+    </svg>
+  </div>
+  <div class="cat" title="삼색이" style="--body:#ffffff;--tail:#f09a3e;--ear:#f9c8c8;--p1:#f09a3e;--p2:#3b3b3b;--p3:#f09a3e;--p4:#3b3b3b;--earl:#3b3b3b;--earr:#f09a3e;--shadow:drop-shadow(0 0 1px rgba(30,41,59,.45));--w:52px;--dur:30s;--delay:-12s;--bot:8px">
+    <svg viewBox="0 0 56 44" xmlns="http://www.w3.org/2000/svg">
+      <path class="tail ct" d="M12 30 Q2 28 4 18" fill="none" stroke-width="4" stroke-linecap="round"/>
+      <rect class="cb" x="16" y="36" width="5" height="7" rx="2.5"/>
+      <rect class="cb" x="28" y="36" width="5" height="7" rx="2.5"/>
+      <ellipse class="cb" cx="26" cy="30" rx="15" ry="10"/>
+      <ellipse class="p1" cx="32" cy="29" rx="6" ry="5"/>
+      <ellipse class="p2" cx="16" cy="31" rx="4.5" ry="5"/>
+      <ellipse class="pb" cx="26" cy="37" rx="8.5" ry="3.2"/>
+      <path class="cs" d="M18 22 q3 4 1 8 M24 21 q3 5 1 9" fill="none" stroke-width="2" stroke-linecap="round"/>
+      <circle class="cb ch" cx="40" cy="20" r="10"/>
+      <circle class="p3" cx="44" cy="17" r="4"/>
+      <circle class="p4" cx="36" cy="16" r="3.6"/>
+      <polygon class="cl" points="31,15 32,4 39,11"/>
+      <polygon class="cr" points="41,11 48,4 49,15"/>
+      <polygon class="ce" points="33.5,13 33.5,8 36.5,11"/>
+      <polygon class="ce" points="43.5,11 46.5,8 46.5,13"/>
+      <path class="fs" d="M40 11.5 v3.5 M36.5 12.5 l1 3 M43.5 12.5 l-1 3" fill="none" stroke-width="1.4" stroke-linecap="round"/>
+      <circle cx="36" cy="19" r="1.8" fill="#3a2a1a"/>
+      <circle cx="44" cy="19" r="1.8" fill="#3a2a1a"/>
+      <ellipse cx="40" cy="23" rx="1.6" ry="1.1" fill="#e98b8b"/>
+      <path d="M30 22 L24 21 M30 24 L24 25" stroke="#3a2a1a" stroke-width="0.7"/>
+    </svg>
+  </div>
+  <div class="cat" title="고등어냥이" style="--body:#ffffff;--head:#ffffff;--earl:#8a939e;--earr:#8a939e;--p2:#9ba3ad;--p3:#8a939e;--p4:#8a939e;--tail:#8a929c;--stripe:#4b5563;--fs:#4b5563;--ear:#f2c4c4;--shadow:drop-shadow(0 0 1px rgba(30,41,59,.45));--w:58px;--dur:20s;--delay:-5s;--bot:2px">
+    <svg viewBox="0 0 56 44" xmlns="http://www.w3.org/2000/svg">
+      <path class="tail ct" d="M12 30 Q2 28 4 18" fill="none" stroke-width="4" stroke-linecap="round"/>
+      <rect class="cb" x="16" y="36" width="5" height="7" rx="2.5"/>
+      <rect class="cb" x="28" y="36" width="5" height="7" rx="2.5"/>
+      <ellipse class="cb" cx="26" cy="30" rx="15" ry="10"/>
+      <ellipse class="p1" cx="32" cy="29" rx="6" ry="5"/>
+      <ellipse class="p2" cx="16" cy="31" rx="4.5" ry="5"/>
+      <ellipse class="pb" cx="26" cy="37" rx="8.5" ry="3.2"/>
+      <path class="cs" d="M18 22 q3 4 1 8 M24 21 q3 5 1 9" fill="none" stroke-width="2" stroke-linecap="round"/>
+      <circle class="cb ch" cx="40" cy="20" r="10"/>
+      <circle class="p3" cx="44" cy="17" r="4"/>
+      <circle class="p4" cx="36" cy="16" r="3.6"/>
+      <polygon class="cl" points="31,15 32,4 39,11"/>
+      <polygon class="cr" points="41,11 48,4 49,15"/>
+      <polygon class="ce" points="33.5,13 33.5,8 36.5,11"/>
+      <polygon class="ce" points="43.5,11 46.5,8 46.5,13"/>
+      <path class="fs" d="M40 11.5 v3.5 M36.5 12.5 l1 3 M43.5 12.5 l-1 3" fill="none" stroke-width="1.4" stroke-linecap="round"/>
+      <circle cx="36" cy="19" r="1.8" fill="#3a2a1a"/>
+      <circle cx="44" cy="19" r="1.8" fill="#3a2a1a"/>
+      <ellipse cx="40" cy="23" rx="1.6" ry="1.1" fill="#e98b8b"/>
+      <path d="M30 22 L24 21 M30 24 L24 25" stroke="#3a2a1a" stroke-width="0.7"/>
+    </svg>
+  </div>
+  <div class="cat" title="하양+치즈냥이" style="--body:#ffffff;--tail:#f6b25c;--ear:#f9c8c8;--p1:#f8bf6a;--p3:#f8bf6a;--earr:#f8bf6a;--shadow:drop-shadow(0 0 1px rgba(30,41,59,.45));--w:50px;--dur:34s;--delay:-22s;--bot:6px">
+    <svg viewBox="0 0 56 44" xmlns="http://www.w3.org/2000/svg">
+      <path class="tail ct" d="M12 30 Q2 28 4 18" fill="none" stroke-width="4" stroke-linecap="round"/>
+      <rect class="cb" x="16" y="36" width="5" height="7" rx="2.5"/>
+      <rect class="cb" x="28" y="36" width="5" height="7" rx="2.5"/>
+      <ellipse class="cb" cx="26" cy="30" rx="15" ry="10"/>
+      <ellipse class="p1" cx="32" cy="29" rx="6" ry="5"/>
+      <ellipse class="p2" cx="16" cy="31" rx="4.5" ry="5"/>
+      <ellipse class="pb" cx="26" cy="37" rx="8.5" ry="3.2"/>
+      <path class="cs" d="M18 22 q3 4 1 8 M24 21 q3 5 1 9" fill="none" stroke-width="2" stroke-linecap="round"/>
+      <circle class="cb ch" cx="40" cy="20" r="10"/>
+      <circle class="p3" cx="44" cy="17" r="4"/>
+      <circle class="p4" cx="36" cy="16" r="3.6"/>
+      <polygon class="cl" points="31,15 32,4 39,11"/>
+      <polygon class="cr" points="41,11 48,4 49,15"/>
+      <polygon class="ce" points="33.5,13 33.5,8 36.5,11"/>
+      <polygon class="ce" points="43.5,11 46.5,8 46.5,13"/>
+      <path class="fs" d="M40 11.5 v3.5 M36.5 12.5 l1 3 M43.5 12.5 l-1 3" fill="none" stroke-width="1.4" stroke-linecap="round"/>
+      <circle cx="36" cy="19" r="1.8" fill="#3a2a1a"/>
+      <circle cx="44" cy="19" r="1.8" fill="#3a2a1a"/>
+      <ellipse cx="40" cy="23" rx="1.6" ry="1.1" fill="#e98b8b"/>
+      <path d="M30 22 L24 21 M30 24 L24 25" stroke="#3a2a1a" stroke-width="0.7"/>
+    </svg>
+  </div>
+</div>
+
+<main>
+  <div class="week-head" id="weekHead">
+    <div class="sun">일</div><div>월</div><div>화</div><div>수</div><div>목</div><div>금</div><div class="sat">토</div>
+  </div>
+  <div class="grid" id="grid"><div class="cell other"><div class="day sun">29</div></div><div class="cell other"><div class="day">30</div></div><div class="cell"><div class="day">1</div></div><div class="cell"><div class="day">2</div></div><div class="cell"><div class="day">3</div></div><div class="cell"><div class="day">4</div></div><div class="cell today"><div class="day sat">5</div></div><div class="cell"><div class="day sun">6</div></div><div class="cell"><div class="day">7</div></div><div class="cell"><div class="day">8</div></div><div class="cell"><div class="day">9</div></div><div class="cell"><div class="day">10</div></div><div class="cell"><div class="day">11</div></div><div class="cell"><div class="day sat">12</div></div><div class="cell"><div class="day sun">13</div></div><div class="cell"><div class="day">14</div></div><div class="cell"><div class="day">15</div></div><div class="cell"><div class="day">16</div></div><div class="cell"><div class="day">17</div></div><div class="cell"><div class="day">18</div></div><div class="cell"><div class="day sat">19</div></div><div class="cell"><div class="day sun">20</div></div><div class="cell"><div class="day">21</div></div><div class="cell"><div class="day">22</div></div><div class="cell"><div class="day">23</div></div><div class="cell"><div class="day">24</div></div><div class="cell"><div class="cell-top"><div class="day hol">25</div><div class="hol-label">성탄절</div></div></div><div class="cell"><div class="day sat">26</div></div><div class="cell"><div class="day sun">27</div></div><div class="cell"><div class="day">28</div></div><div class="cell"><div class="day">29</div></div><div class="cell"><div class="day">30</div></div><div class="cell"><div class="day">31</div></div><div class="cell other"><div class="day">1</div></div><div class="cell other"><div class="day sat">2</div></div><div class="cell other"><div class="day sun">3</div></div><div class="cell other"><div class="day">4</div></div><div class="cell other"><div class="day">5</div></div><div class="cell other"><div class="day">6</div></div><div class="cell other"><div class="day">7</div></div><div class="cell other"><div class="day">8</div></div><div class="cell other"><div class="day sat">9</div></div></div>
+  <div class="time-view" id="timeView" style="display:none"></div>
+  <div class="mini-view" id="miniView"></div>
+</main>
+
+<div class="modal-bg" id="modal" onclick="if(event.target===this) closeModal()">
+  <div class="modal">
+    <h2 id="modalTitle">일정 추가</h2>
+    <label for="f-title">제목</label>
+    <input id="f-title" placeholder="일정 제목">
+    <label for="f-date">날짜</label>
+    <input id="f-date" type="date">
+    <div class="row">
+      <div>
+        <label for="f-start">시작 시간</label>
+        <input id="f-start" type="time">
+      </div>
+      <div>
+        <label for="f-end">종료 시간</label>
+        <input id="f-end" type="time">
+      </div>
+    </div>
+    <label>색상</label>
+    <div class="swatches" id="swatches"></div>
+    <label for="f-memo">메모</label>
+    <textarea id="f-memo" placeholder="메모 (선택)"></textarea>
+    <div class="actions">
+      <button class="danger" id="btnDelete" onclick="deleteEvent()">삭제</button>
+      <button onclick="closeModal()">취소</button>
+      <button class="primary" onclick="saveEvent()">저장</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  var STORE_KEY = 'simple-calendar-events';
+  var events = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+  var now = new Date();
+  var cur = new Date(now.getFullYear(), now.getMonth(), 1);
+  var view = 'mini';
+  var focus = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var WD = ['일', '월', '화', '수', '목', '금', '토'];
+  var HOUR_H = 56;
+  var editId = null;
+  var PALETTE = ['#2563eb', '#e5484d', '#f76707', '#f5a524', '#30a46c', '#0ea5a4', '#8e4ec6', '#e64980'];
+  var selColor = PALETTE[0];
+
+  function renderSwatches() {
+    const box = document.getElementById('swatches');
+    box.innerHTML = '';
+    PALETTE.forEach(c => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch' + (c === selColor ? ' selected' : '');
+      b.style.background = c;
+      b.style.color = c;
+      b.title = c;
+      b.onclick = () => { selColor = c; renderSwatches(); };
+      box.appendChild(b);
+    });
+  }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function keyOf(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+  function save() { localStorage.setItem(STORE_KEY, JSON.stringify(events)); }
+
+  // ===== 대한민국 공휴일 =====
+  // 양력 고정 공휴일 + 음력(설날·추석·부처님오신날, 브라우저 음력 달력으로 계산) + 대체공휴일 규칙.
+  // 정부가 따로 지정하는 임시공휴일·선거일은 아래 EXTRA_HOLIDAYS에 직접 추가하세요.
+  var EXTRA_HOLIDAYS = {
+    '2024-04-10': '국회의원선거일',
+    '2024-10-01': '국군의 날(임시공휴일)',
+    '2025-01-27': '임시공휴일',
+    '2025-06-03': '대통령선거일',
+    '2026-06-03': '전국동시지방선거일'
+  };
+  var FIXED_HOLIDAYS = [
+    [1, 1, '신정', true], [3, 1, '삼일절', false], [5, 5, '어린이날', false], [6, 6, '현충일', true],
+    [8, 15, '광복절', false], [10, 3, '개천절', false], [10, 9, '한글날', false], [12, 25, '성탄절', false]
+  ];
+  var holidayCache = {};
+  var lunarFmt = null;
+  try { lunarFmt = new Intl.DateTimeFormat('en-u-ca-chinese', { month: 'numeric', day: 'numeric' }); } catch (e) { lunarFmt = null; }
+
+  function lunarOf(d) {
+    var m = '', day = '';
+    lunarFmt.formatToParts(d).forEach(function (p) {
+      if (p.type === 'month') m = p.value;
+      if (p.type === 'day') day = p.value;
+    });
+    return { month: m, day: parseInt(day, 10) };
+  }
+
+  function buildHolidays(y) {
+    var map = {}, count = {}, items = [];
+    function dayAt(m, d) { return new Date(y, m, d, 12); }
+    function push(name, days, noSub, satSub) { items.push({ names: name, days: days, noSub: noSub, sat: satSub }); }
+
+    FIXED_HOLIDAYS.forEach(function (h) {
+      push([h[2]], [dayAt(h[0] - 1, h[1])], h[3], true);
+    });
+
+    if (lunarFmt) {
+      try {
+        for (var i = 0; i < 366; i++) {
+          var d = dayAt(0, 1 + i);
+          if (d.getFullYear() !== y) break;
+          var l = lunarOf(d);
+          if (!/^\d+$/.test(l.month)) continue; // 윤달은 제외
+          var mo = parseInt(l.month, 10);
+          if (mo === 1 && l.day === 1) {
+            push(['설날 연휴', '설날', '설날 연휴'], [dayAt(0, 1 + i - 1), d, dayAt(0, 1 + i + 1)], false, false);
+          } else if (mo === 8 && l.day === 15) {
+            push(['추석 연휴', '추석', '추석 연휴'], [dayAt(0, 1 + i - 1), d, dayAt(0, 1 + i + 1)], false, false);
+          } else if (mo === 4 && l.day === 8) {
+            push(['부처님오신날'], [d], false, true);
+          }
+        }
+      } catch (e) { /* 음력 계산을 못 하면 양력 공휴일만 표시 */ }
+    }
+
+    items.forEach(function (it) {
+      it.days.forEach(function (d, idx) {
+        var k = keyOf(d);
+        var nm = it.names[idx];
+        map[k] = map[k] && map[k] !== nm ? map[k] + ' · ' + nm : nm;
+        count[k] = (count[k] || 0) + 1;
+      });
+    });
+
+    // 대체공휴일: 일요일(어린이날·삼일절 등은 토요일 포함)이나 다른 공휴일과 겹치면 다음 평일
+    var handled = {};
+    items.sort(function (a, b) { return a.days[0] - b.days[0]; });
+    items.forEach(function (it) {
+      if (it.noSub) return;
+      var trigger = false, id = '';
+      it.days.forEach(function (d) {
+        var k = keyOf(d), dow = d.getDay();
+        if (dow === 0 || (it.sat && dow === 6) || count[k] > 1) { trigger = true; id += k; }
+      });
+      if (!trigger || handled[id]) return;
+      handled[id] = true;
+      var s = addDays(it.days[it.days.length - 1], 1);
+      while (s.getDay() === 0 || s.getDay() === 6 || map[keyOf(s)]) s = addDays(s, 1);
+      map[keyOf(s)] = '대체공휴일';
+    });
+
+    Object.keys(EXTRA_HOLIDAYS).forEach(function (k) {
+      if (k.slice(0, 4) === String(y)) map[k] = EXTRA_HOLIDAYS[k];
+    });
+    return map;
+  }
+
+  function holidayName(d) {
+    var y = d.getFullYear();
+    if (!holidayCache[y]) holidayCache[y] = buildHolidays(y);
+    return holidayCache[y][keyOf(d)] || '';
+  }
+  // ===== /공휴일 =====
+
+  function renderMonth() {
+    const y = cur.getFullYear(), m = cur.getMonth();
+    document.getElementById('title').textContent = `${y}년 ${m + 1}월`;
+    const start = new Date(y, m, 1 - new Date(y, m, 1).getDay());
+    const todayKey = keyOf(new Date());
+    const grid = document.getElementById('grid');
+    grid.innerHTML = '';
+
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      const k = keyOf(d);
+      const cell = document.createElement('div');
+      cell.className = 'cell' + (d.getMonth() !== m ? ' other' : '') + (k === todayKey ? ' today' : '');
+      cell.onclick = () => openModal(null, k);
+
+      const dn = document.createElement('div');
+      const hol = holidayName(d);
+      dn.className = 'day' + (d.getDay() === 0 ? ' sun' : d.getDay() === 6 ? ' sat' : '') + (hol ? ' hol' : '');
+      dn.textContent = d.getDate();
+      const top = mk('cell-top');
+      top.appendChild(dn);
+      if (hol) { top.appendChild(mk('hol-label', hol)); cell.title = hol; }
+      cell.appendChild(top);
+
+      const dayEvs = events
+        .filter(e => e.date === k)
+        .sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+      dayEvs.slice(0, 3).forEach(e => {
+        const el = document.createElement('div');
+        const c = e.color || PALETTE[0];
+        el.className = 'ev';
+        el.style.background = c + '1f';
+        el.style.borderLeftColor = c;
+        el.style.color = c;
+        el.textContent = (e.start ? e.start + ' ' : '') + e.title;
+        el.onclick = ev => { ev.stopPropagation(); openModal(e.id); };
+        cell.appendChild(el);
+      });
+      if (dayEvs.length > 3) {
+        const more = document.createElement('div');
+        more.className = 'more';
+        more.textContent = `+${dayEvs.length - 3}개 더보기`;
+        cell.appendChild(more);
+      }
+      grid.appendChild(cell);
+    }
+  }
+
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  function mk(cls, text) { const el = document.createElement('div'); el.className = cls; if (text !== undefined) el.textContent = text; return el; }
+
+  function setFocus(d) {
+    focus = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    cur = new Date(focus.getFullYear(), focus.getMonth(), 1);
+    render();
+  }
+
+  function setView(v) {
+    view = v;
+    render();
+  }
+
+  function shift(n) {
+    if (view === 'month' || view === 'mini') {
+      cur = new Date(cur.getFullYear(), cur.getMonth() + n, 1);
+      const t = new Date();
+      focus = (cur.getFullYear() === t.getFullYear() && cur.getMonth() === t.getMonth())
+        ? new Date(t.getFullYear(), t.getMonth(), t.getDate())
+        : new Date(cur);
+    } else {
+      focus = addDays(focus, n * (view === 'week' ? 7 : 1));
+      cur = new Date(focus.getFullYear(), focus.getMonth(), 1);
+    }
+    render();
+  }
+
+  function goToday() { const t = new Date(); setFocus(t); }
+
+  function render() {
+    const isMonth = view === 'month', isMini = view === 'mini';
+    document.getElementById('grid').style.display = isMonth ? '' : 'none';
+    document.getElementById('weekHead').style.display = isMonth ? '' : 'none';
+    document.getElementById('timeView').style.display = (isMonth || isMini) ? 'none' : '';
+    document.getElementById('miniView').style.display = isMini ? '' : 'none';
+    document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.v === view));
+    if (isMonth) {
+      renderMonth();
+    } else if (isMini) {
+      renderHome();
+    } else {
+      renderTime();
+    }
+    updateZodiac(view === 'week' || view === 'day' ? focus.getFullYear() : cur.getFullYear());
+  }
+
+  // 표시 중인 연도의 간지와 띠 (양력 연도 기준)
+  var STEMS = ['갑', '을', '병', '정', '무', '기', '경', '신', '임', '계'];
+  var BRANCHES = ['자', '축', '인', '묘', '진', '사', '오', '미', '신', '유', '술', '해'];
+  var ANIMALS = ['쥐', '소', '호랑이', '토끼', '용', '뱀', '말', '양', '원숭이', '닭', '개', '돼지'];
+  function updateZodiac(y) {
+    const i = ((y - 4) % 12 + 12) % 12, s = ((y - 4) % 10 + 10) % 10;
+    document.getElementById('zodiacUse').setAttribute('href', '#z' + i);
+    document.getElementById('zodiacText').textContent = `${STEMS[s]}${BRANCHES[i]}년 · ${ANIMALS[i]}띠`;
+  }
+
+  function winBar(title) {
+    const bar = mk('win-bar');
+    ['r', 'y', 'g'].forEach(c => bar.appendChild(mk('wdot ' + c)));
+    bar.appendChild(mk('win-title', title));
+    return bar;
+  }
+
+  // 기본 화면: 작은 달력 창 + 선택한 날의 일정 창
+  function renderHome() {
+    const y = cur.getFullYear(), m = cur.getMonth();
+    document.getElementById('title').textContent = `${y}년 ${m + 1}월`;
+    const box = document.getElementById('miniView');
+    box.innerHTML = '';
+    const selKey = keyOf(focus), todayKey = keyOf(new Date());
+
+    const calWin = mk('win mini-card');
+    calWin.appendChild(winBar('calendar'));
+    const calBody = mk('win-body');
+    const grid = mk('mc-grid');
+    WD.forEach((w, i) => grid.appendChild(mk('mc-wd' + (i === 0 ? ' sun' : i === 6 ? ' sat' : ''), w)));
+    const start = new Date(y, m, 1 - new Date(y, m, 1).getDay());
+    const withEvents = new Set(events.map(e => e.date));
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      const k = keyOf(d);
+      const hol = holidayName(d);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mc-day'
+        + (d.getMonth() !== m ? ' other' : '')
+        + (d.getDay() === 0 ? ' sun' : d.getDay() === 6 ? ' sat' : '')
+        + (hol ? ' hol' : '')
+        + (k === todayKey ? ' today' : '')
+        + (k === selKey ? ' selected' : '')
+        + (withEvents.has(k) ? ' has' : '');
+      b.textContent = d.getDate();
+      if (hol) b.title = hol;
+      b.onclick = () => setFocus(d);
+      grid.appendChild(b);
+    }
+    calBody.appendChild(grid);
+    calWin.appendChild(calBody);
+
+    const dayWin = mk('win day-window');
+    dayWin.appendChild(winBar(`${focus.getMonth() + 1}월 ${focus.getDate()}일 (${WD[focus.getDay()]}) 일정`));
+    const body = mk('win-body');
+    const head = mk('dw-head');
+    head.appendChild(mk('dw-date', `${focus.getFullYear()}.${pad(focus.getMonth() + 1)}.${pad(focus.getDate())}`));
+    const hol = holidayName(focus);
+    if (hol) head.appendChild(mk('hol-chip', hol));
+    const add = document.createElement('button');
+    add.className = 'primary';
+    add.textContent = '+ 일정 추가';
+    add.onclick = () => openModal(null, selKey);
+    head.appendChild(add);
+    body.appendChild(head);
+
+    const list = mk('ev-list');
+    const dayEvs = events
+      .filter(e => e.date === selKey)
+      .sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+    if (!dayEvs.length) list.appendChild(mk('empty', '이 날은 일정이 없어요'));
+    dayEvs.forEach(e => {
+      const it = mk('ev-item');
+      it.style.borderLeftColor = e.color || PALETTE[0];
+      it.appendChild(mk('ev-time', e.start ? (e.end ? `${e.start} – ${e.end}` : e.start) : '종일'));
+      const text = mk('ev-body');
+      text.appendChild(mk('ev-title', e.title));
+      if (e.memo) text.appendChild(mk('ev-memo', e.memo));
+      it.appendChild(text);
+      it.onclick = () => openModal(e.id);
+      list.appendChild(it);
+    });
+    body.appendChild(list);
+    dayWin.appendChild(body);
+
+    box.appendChild(calWin);
+    box.appendChild(dayWin);
+  }
+
+  function timeChip(e, allDay) {
+    const c = mk('tv-ev' + (allDay ? ' tv-ev-all' : ''), (e.start ? e.start + ' ' : '') + e.title);
+    const col = e.color || PALETTE[0];
+    c.style.background = col + '1f';
+    c.style.borderLeftColor = col;
+    c.style.color = col;
+    c.onclick = ev => { ev.stopPropagation(); openModal(e.id); };
+    return c;
+  }
+
+  function renderTime() {
+    const n = view === 'week' ? 7 : 1;
+    const startDay = view === 'week' ? addDays(focus, -focus.getDay()) : focus;
+    const days = Array.from({ length: n }, (_, i) => addDays(startDay, i));
+    const first = days[0], last = days[n - 1];
+
+    document.getElementById('title').textContent = view === 'week'
+      ? `${first.getFullYear()}년 ${first.getMonth() + 1}월 ${first.getDate()}일 – ${first.getMonth() !== last.getMonth() ? (last.getMonth() + 1) + '월 ' : ''}${last.getDate()}일`
+      : `${focus.getFullYear()}년 ${focus.getMonth() + 1}월 ${focus.getDate()}일 (${WD[focus.getDay()]})`;
+
+    const tv = document.getElementById('timeView');
+    tv.innerHTML = '';
+    const cols = `56px repeat(${n}, 1fr)`;
+    const todayKey = keyOf(new Date());
+
+    const head = mk('tv-row tv-head');
+    head.style.gridTemplateColumns = cols;
+    head.appendChild(mk('tv-gutter'));
+    days.forEach(d => {
+      const k = keyOf(d);
+      const hol = holidayName(d);
+      const h = mk('tv-dayhead' + (k === todayKey ? ' today' : '') + (d.getDay() === 0 ? ' sun' : d.getDay() === 6 ? ' sat' : '') + (hol ? ' hol' : ''));
+      h.innerHTML = `<div>${WD[d.getDay()]}</div><span class="num">${d.getDate()}</span>` + (hol ? `<div class="tv-hol">${hol}</div>` : '');
+      head.appendChild(h);
+    });
+    tv.appendChild(head);
+
+    const allday = mk('tv-row tv-allday');
+    allday.style.gridTemplateColumns = cols;
+    allday.appendChild(mk('tv-gutter', '종일'));
+    days.forEach(d => {
+      const k = keyOf(d);
+      const c = mk('tv-allcol');
+      events.filter(e => e.date === k && !e.start).forEach(e => c.appendChild(timeChip(e, true)));
+      allday.appendChild(c);
+    });
+    tv.appendChild(allday);
+
+    const scroll = mk('tv-scroll');
+    const body = mk('tv-row tv-body');
+    body.style.gridTemplateColumns = cols;
+    const gutter = mk('tv-gutter');
+    for (let h = 0; h < 24; h++) gutter.appendChild(mk('tv-hour', `${pad(h)}:00`));
+    body.appendChild(gutter);
+    days.forEach(d => {
+      const k = keyOf(d);
+      const col = mk('tv-col');
+      col.onclick = () => openModal(null, k);
+      events.filter(e => e.date === k && e.start).forEach(e => {
+        const [sh, sm] = e.start.split(':').map(Number);
+        const startMin = sh * 60 + sm;
+        let endMin = startMin + 45;
+        if (e.end) {
+          const [eh, em] = e.end.split(':').map(Number);
+          if (eh * 60 + em > startMin) endMin = eh * 60 + em;
+        }
+        const c = timeChip(e, false);
+        c.style.top = (startMin / 60 * HOUR_H) + 'px';
+        c.style.height = Math.max((endMin - startMin) / 60 * HOUR_H, 22) + 'px';
+        col.appendChild(c);
+      });
+      body.appendChild(col);
+    });
+    scroll.appendChild(body);
+    tv.appendChild(scroll);
+    scroll.scrollTop = 8 * HOUR_H;
+  }
+
+  function openModal(id, dateKey) {
+    editId = id || null;
+    const e = id ? events.find(x => x.id === id) : null;
+    document.getElementById('modalTitle').textContent = e ? '일정 수정' : '일정 추가';
+    document.getElementById('f-title').value = e ? e.title : '';
+    document.getElementById('f-date').value = e ? e.date : (dateKey || keyOf(new Date()));
+    document.getElementById('f-start').value = e ? e.start : '';
+    document.getElementById('f-end').value = e ? e.end : '';
+    document.getElementById('f-memo').value = e ? e.memo : '';
+    selColor = e && e.color ? e.color : PALETTE[0];
+    renderSwatches();
+    document.getElementById('btnDelete').style.display = e ? '' : 'none';
+    document.getElementById('modal').classList.add('show');
+    document.getElementById('f-title').focus();
+  }
+
+  function closeModal() { document.getElementById('modal').classList.remove('show'); }
+
+  function saveEvent() {
+    const title = document.getElementById('f-title').value.trim();
+    const date = document.getElementById('f-date').value;
+    if (!title) { alert('제목을 입력하세요.'); return; }
+    if (!date) { alert('날짜를 선택하세요.'); return; }
+    const data = {
+      title,
+      date,
+      start: document.getElementById('f-start').value,
+      end: document.getElementById('f-end').value,
+      memo: document.getElementById('f-memo').value.trim(),
+      color: selColor
+    };
+    if (editId) {
+      Object.assign(events.find(x => x.id === editId), data);
+    } else {
+      events.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), ...data });
+    }
+    save();
+    closeModal();
+    render();
+  }
+
+  function deleteEvent() {
+    if (!editId) return;
+    if (!confirm('이 일정을 삭제할까요?')) return;
+    events = events.filter(x => x.id !== editId);
+    save();
+    closeModal();
+    render();
+  }
+
+  function applyTheme(d) {
+    const t = window.isNight(d) ? 'dark' : 'light';
+    if (document.documentElement.getAttribute('data-theme') !== t) {
+      document.documentElement.setAttribute('data-theme', t);
+    }
+  }
+
+  function updateClock() {
+    const d = new Date();
+    applyTheme(d);
+    document.getElementById('clock').textContent =
+      `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} (${WD[d.getDay()]}) ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
+
+
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+  render();
+
+  // 홈페이지의 미니 달력에서 날짜를 눌러 들어오면 (calendar.html#2026-12-10) 그 날짜를 선택해 보여 줌
+  (function () {
+    var m = /^#(\d{4})-(\d{2})-(\d{2})$/.exec(location.hash);
+    if (m) setFocus(new Date(+m[1], +m[2] - 1, +m[3]));
+  })();
+</script>
+</body>
+</html>
