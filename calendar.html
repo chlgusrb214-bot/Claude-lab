@@ -551,6 +551,15 @@
   function pad(n) { return String(n).padStart(2, '0'); }
   function keyOf(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
   function save() { localStorage.setItem(STORE_KEY, JSON.stringify(events)); }
+  // memo.html link: reads the same-origin 'memo:YYYY-MM-DD' lists the memo page saves
+  function memoStat(k) {
+    try {
+      const v = JSON.parse(localStorage.getItem('memo:' + k));
+      if (!Array.isArray(v) || !v.length) return null;
+      return { done: v.filter(x => x && x.done).length, total: v.length };
+    } catch (e) { return null; }
+  }
+  function openMemoPage(k) { location.href = 'memo.html?date=' + encodeURIComponent(k); }
 
   // ===== 대한민국 공휴일 =====
   // 양력 고정 공휴일 + 음력(설날·추석·부처님오신날, 브라우저 음력 달력으로 계산) + 대체공휴일 규칙.
@@ -690,6 +699,13 @@
         more.textContent = `+${dayEvs.length - 3}개 더보기`;
         cell.appendChild(more);
       }
+      const ms = memoStat(k);
+      if (ms) {
+        const chip = mk('ev', `📝 할 일 ${ms.done}/${ms.total}`);
+        chip.title = '하루 할 일 메모 열기';
+        chip.onclick = ev => { ev.stopPropagation(); openMemoPage(k); };
+        cell.appendChild(chip);
+      }
       grid.appendChild(cell);
     }
   }
@@ -785,7 +801,7 @@
         + (hol ? ' hol' : '')
         + (k === todayKey ? ' today' : '')
         + (k === selKey ? ' selected' : '')
-        + (withEvents.has(k) ? ' has' : '');
+        + (withEvents.has(k) || memoStat(k) ? ' has' : '');
       b.textContent = d.getDate();
       if (hol) b.title = hol;
       b.onclick = () => setFocus(d);
@@ -806,6 +822,12 @@
     add.textContent = '+ 일정 추가';
     add.onclick = () => openModal(null, selKey);
     head.appendChild(add);
+    const memoBtn = document.createElement('button');
+    const mst = memoStat(selKey);
+    memoBtn.type = 'button';
+    memoBtn.textContent = mst ? `📖 메모 ${mst.done}/${mst.total}` : '📖 메모';
+    memoBtn.onclick = () => openMemoPage(selKey);
+    head.appendChild(memoBtn);
     body.appendChild(head);
 
     const list = mk('ev-list');
@@ -984,6 +1006,5 @@
     var m = /^#(\d{4})-(\d{2})-(\d{2})$/.exec(location.hash);
     if (m) setFocus(new Date(+m[1], +m[2] - 1, +m[3]));
   })();
-</script>
-</body>
+</script></body>
 </html>
